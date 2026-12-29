@@ -61,7 +61,7 @@ const THEMES: Record<ThemeKey, ThemeConfig> = {
     shadow: "#3a2615",
   },
   "slate-gray": {
-    labelAr: "سموكي سلفر",
+  labelAr: "رصاصي داكن",
     labelEn: "Smoky Silver",
     pageBg: "#181a1d",
     headerBg: "#202327",
@@ -289,7 +289,15 @@ const fade = { transparent: dim, opacity: dim ? 0.32 : 1 };
 
   const fallbackTex = useMemo(() => makeCoverTex(book), [book]);
   const [coverTex, setCoverTex] = useState<THREE.Texture>(fallbackTex);
-
+  // لون الكعب من طرف الغلاف
+  const edgeColor = useMemo(() => {
+    const img = coverTex.image as any;
+    const ctx = document.createElement("canvas").getContext("2d");
+    if (!book.coverUrl || !img?.width || !ctx) return book.color;
+    ctx.drawImage(img, 0, 0, img.width * 0.05, img.height, 0, 0, 1, 1);
+    const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+    return `rgb(${r},${g},${b})`;
+  }, [coverTex, book.coverUrl, book.color]);
   // الكتاب الجديد يبدأ من فوق وقدام ثم يلف وينزل مكانه
   useLayoutEffect(() => {
     if (!arriving || !ref.current) return;
@@ -434,16 +442,16 @@ const fade = { transparent: dim, opacity: dim ? 0.32 : 1 };
         />
       </mesh>
 
-      {/* BACK COVER */}
+           {/* BACK COVER */}
       <mesh position={[0, 0, -d / 2]} castShadow={!dim} receiveShadow>
         <boxGeometry args={[w, h, 0.04]} />
-        <meshStandardMaterial {...fade} color={book.color} roughness={0.72} />
+        <meshStandardMaterial {...fade} map={coverTex} emissive="#ffffff" emissiveMap={coverTex} emissiveIntensity={0.18} roughness={0.62} />
       </mesh>
 
       {/* BOOK EDGE */}
       <mesh position={[-w / 2, 0, 0]} castShadow={!dim} receiveShadow>
         <boxGeometry args={[0.055, h, d + 0.02]} />
-        <meshStandardMaterial {...fade} color={book.color} roughness={0.72} />
+        <meshStandardMaterial {...fade} color={book.accent} roughness={0.72} />
       </mesh>
 
       {/* RIBBON */}
@@ -2108,7 +2116,7 @@ export default function Home() {
             if (readerOpen || shelfCount < 2 || Math.abs(e.deltaY) < 20) return;
             if (Date.now() - wheelAt.current < 700) return;
             wheelAt.current = Date.now();
-            goShelf(e.deltaY > 0 ? 1 : -1);
+            
           }}
         >
           <Canvas
@@ -2127,7 +2135,7 @@ export default function Home() {
               lower={lowerBooks}
               shelf={shelf}
               arrivalId={arrivalId}
-              onLower={() => goShelf(1)}
+              onLower={() => {}}
             />
           </Canvas>
 
@@ -2148,20 +2156,7 @@ export default function Home() {
             {rtl ? "›" : "‹"}
           </button>
 
-          {!selectedBook && (
-            <div
-              style={{ color: theme.text }}
-              className="glass whitespace-nowrap absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-4 px-4 py-2 text-sm z-20"
-            >
-              <button aria-label={rtl ? "الرف اللي فوق" : "Shelf above"} onClick={() => goShelf(-1)}>▲</button>
-              <button onClick={renameShelf} title={rtl ? "تغيير الاسم" : "Rename"}>
-                <span dir="auto">{shelfName}</span> ✎
-              </button>
-              <span style={{ color: theme.accent }} dir="ltr">{shelf + 1} / {shelfCount}</span>
-              <button aria-label={rtl ? "الرف اللي تحت" : "Shelf below"} onClick={() => goShelf(1)}>▼</button>
-            </div>
-          )}
-
+         
           {selectedBook && (
             <div
               style={{ backgroundColor: theme.headerBg + "b3", borderColor: theme.border }}
