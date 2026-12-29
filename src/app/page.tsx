@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState, useCallback } from "react";
+import React, { useEffect, useMemo, useRef, useState, useCallback, useLayoutEffect } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
 import { ContactShadows, Environment, Lightformer } from "@react-three/drei";
 import * as THREE from "three";
@@ -81,14 +81,7 @@ const THEMES: Record<ThemeKey, ThemeConfig> = {
 
 // ===================== BOOKS =====================
 
-const BOOKS: BookItem[] = [
-  { id: "1", title: "Pride and Prejudice", author: "Jane Austen", color: "#59352b", accent: "#d4b779", ribbon: "#8f2d2d", progress: 24 },
-  { id: "2", title: "The Great Gatsby", author: "F. Scott Fitzgerald", color: "#263e36", accent: "#d6b76d", ribbon: "#2d5a7b", progress: 60 },
-  { id: "3", title: "Jane Eyre", author: "Charlotte Brontë", color: "#542d38", accent: "#d8b77a", ribbon: "#9b2c2c", progress: 12 },
-  { id: "4", title: "Little Women", author: "Louisa May Alcott", color: "#354b37", accent: "#d6bd83", ribbon: "#7c4d2b", progress: 0 },
-  { id: "5", title: "Wuthering Heights", author: "Emily Brontë", color: "#343e4b", accent: "#c9ae7a", ribbon: "#4a355b", progress: 40 },
-  { id: "6", title: "The Secret Garden", author: "Frances Hodgson Burnett", color: "#65502e", accent: "#e1c68c", ribbon: "#2f6b4f", progress: 85 },
-];
+const BOOKS: BookItem[] = [];
 
 // ===================== PDF WORKER =====================
 
@@ -124,7 +117,7 @@ async function extractCover(file: File): Promise<string | null> {
       canvas.height = Math.max(1, Math.floor(viewport.height));
       const ctx = canvas.getContext("2d");
       if (!ctx) return null;
-      await page.render({ canvasContext: ctx, viewport }).promise;
+      await page.render({ canvas, canvasContext: ctx, viewport }).promise;
       const image = canvas.toDataURL("image/jpeg", 0.85);
       void task.destroy();
       return image;
@@ -146,7 +139,6 @@ async function extractCover(file: File): Promise<string | null> {
 
   return null;
 }
-
 // ===================== READING FEATURES =====================
 
 const FEATURES: Array<[string, string, string]> = [
@@ -266,7 +258,6 @@ function makeWoodTex(baseColor: string): THREE.CanvasTexture {
   texture.needsUpdate = true;
   return texture;
 }
-
 // ===================== BOOK 3D =====================
 
 function Book3D({
@@ -275,23 +266,37 @@ function Book3D({
   total,
   selectedIndex,
   onSelect,
+  dim = false,
+  arriving = false,
 }: {
   book: BookItem;
   index: number;
   total: number;
   selectedIndex: number;
   onSelect: () => void;
+  dim?: boolean;
+  arriving?: boolean;
 }) {
   const ref = useRef<THREE.Group>(null);
   const spinRef = useRef(0);
   const dragRef = useRef(false);
   const lastXRef = useRef(0);
+  // كتب الرف التحتاني شفافة
+const fade = { transparent: dim, opacity: dim ? 0.32 : 1 };
 
   const isSelected = selectedIndex === index;
   const hasSelection = selectedIndex !== -1;
 
   const fallbackTex = useMemo(() => makeCoverTex(book), [book]);
   const [coverTex, setCoverTex] = useState<THREE.Texture>(fallbackTex);
+
+  // الكتاب الجديد يبدأ من فوق وقدام ثم يلف وينزل مكانه
+  useLayoutEffect(() => {
+    if (!arriving || !ref.current) return;
+    ref.current.position.y = 2.8;
+    ref.current.position.z = 2.4;
+    ref.current.rotation.y = Math.PI * 1.5;
+  }, [arriving]);
 
   useEffect(() => {
     if (!book.coverUrl) {
@@ -349,11 +354,11 @@ function Book3D({
     const group = ref.current;
     if (!group) return;
 
-    const t = 1 - Math.exp(-8 * delta);
+    const t = 1 - Math.exp(-(arriving ? 3 : 8) * delta);
     // ارتفاعات متفاوتة قليلاً حتى يبان الرف طبيعي
     const hf =
       0.93 + (Array.from(book.id).reduce((n, c) => n + c.charCodeAt(0), 0) % 5) * 0.028;
-    const targetY = isSelected ? 0.25 : 0.86 * (hf - 1);
+    const targetY = isSelected ? -0.6 : 0.86 * (hf - 1);
     const targetZ = isSelected
       ? 2.15
       : hasSelection
@@ -411,15 +416,16 @@ function Book3D({
       }}
     >
       {/* BOOK BODY */}
-      <mesh position={[0.02, 0, 0]} castShadow receiveShadow>
+      <mesh position={[0.02, 0, 0]} castShadow={!dim} receiveShadow>
         <boxGeometry args={[w - 0.06, h - 0.06, d - 0.06]} />
-        <meshStandardMaterial color="#e7dcc6" roughness={0.9} />
+        <meshStandardMaterial {...fade} color="#e7dcc6" roughness={0.9} />
       </mesh>
 
       {/* FRONT COVER */}
-      <mesh position={[0, 0, d / 2]} castShadow receiveShadow>
+      <mesh position={[0, 0, d / 2]} castShadow={!dim} receiveShadow>
         <boxGeometry args={[w, h, 0.035]} />
         <meshStandardMaterial
+          {...fade}
           map={coverTex}
           emissive="#ffffff"
           emissiveMap={coverTex}
@@ -429,38 +435,62 @@ function Book3D({
       </mesh>
 
       {/* BACK COVER */}
-      <mesh position={[0, 0, -d / 2]} castShadow receiveShadow>
+      <mesh position={[0, 0, -d / 2]} castShadow={!dim} receiveShadow>
         <boxGeometry args={[w, h, 0.04]} />
-        <meshStandardMaterial color={book.color} roughness={0.72} />
+        <meshStandardMaterial {...fade} color={book.color} roughness={0.72} />
       </mesh>
 
       {/* BOOK EDGE */}
-      <mesh position={[-w / 2, 0, 0]} castShadow receiveShadow>
+      <mesh position={[-w / 2, 0, 0]} castShadow={!dim} receiveShadow>
         <boxGeometry args={[0.055, h, d + 0.02]} />
-        <meshStandardMaterial color={book.color} roughness={0.72} />
+        <meshStandardMaterial {...fade} color={book.color} roughness={0.72} />
       </mesh>
 
       {/* RIBBON */}
       <mesh position={[0.2, h / 2 + 0.04, 0]}>
         <boxGeometry args={[0.1, 0.11, 0.02]} />
-        <meshStandardMaterial color={book.ribbon} roughness={0.8} />
+        <meshStandardMaterial {...fade} color={book.ribbon} roughness={0.8} />
       </mesh>
     </group>
   );
+} // ===================== LIBRARY SCENE =====================
+
+const GAP = 2.35; // المسافة بين الرفين
+
+// كل الرفوف تبقى محملة، وبس نحركها
+function ShelfRig({ shelf, children }: { shelf: number; children: React.ReactNode }) {
+  const ref = useRef<THREE.Group>(null);
+  const [start] = useState(shelf * GAP);
+  useFrame((_, delta) => {
+    const rig = ref.current;
+    if (!rig) return;
+    rig.position.y = THREE.MathUtils.damp(rig.position.y, shelf * GAP, 5, Math.min(delta, 1 / 30));
+    rig.children.forEach((child) => {
+      const y = rig.position.y + child.position.y;
+      child.visible = y < GAP - 0.15 && y > -GAP * 1.5;
+    });
+  });
+  return <group ref={ref} position={[0, start, 0]}>{children}</group>;
 }
 
-// ===================== LIBRARY SCENE =====================
-
 function LibraryScene({
-  books,
+  allBooks,
   selectedId,
   onSelect,
   theme,
+  shelf,
+  arrivalId,
+  onLower,
 }: {
+  allBooks: BookItem[];
   books: BookItem[];
+  lower: BookItem[];
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   theme: ThemeConfig;
+  shelf: number;
+  arrivalId: string | null;
+  onLower: () => void;
 }) {
   const woodTex = useMemo(() => makeWoodTex(theme.wood), [theme.wood]);
 
@@ -468,7 +498,10 @@ function LibraryScene({
     return () => woodTex.dispose();
   }, [woodTex]);
 
-  const selectedIndex = books.findIndex((book) => book.id === selectedId);
+  const rows = Array.from(
+    { length: Math.max(2, Math.ceil(allBooks.length / PER_SHELF)) },
+    (_, i) => allBooks.slice(i * PER_SHELF, (i + 1) * PER_SHELF)
+  );
 
   return (
     <>
@@ -477,67 +510,48 @@ function LibraryScene({
       <directionalLight position={[4, 6, 6]} intensity={1.35} castShadow />
 
       <Environment resolution={256}>
-        <Lightformer
-          form="rect"
-          intensity={1.35}
-          position={[0, 5, 4]}
-          rotation={[Math.PI / 3, 0, 0]}
-          scale={[14, 4, 1]}
-        />
+        <Lightformer form="rect" intensity={1.35} position={[0, 5, 4]} rotation={[Math.PI / 3, 0, 0]} scale={[14, 4, 1]} />
       </Environment>
 
-      {/* BACK WALL */}
       <mesh position={[0, -1.2, -1.35]} receiveShadow>
         <boxGeometry args={[56, 24, 0.25]} />
         <meshStandardMaterial color={theme.wall} roughness={0.95} />
       </mesh>
 
-      {/* BOOKS */}
-      <group position={[0, 0.05, 0]}>
-        {books.map((book, i) => (
-          <Book3D
-            key={book.id}
-            book={book}
-            index={i}
-            total={books.length}
-            selectedIndex={selectedIndex}
-            onSelect={() =>
-              onSelect(selectedId === book.id ? null : book.id)
-            }
-          />
-        ))}
-      </group>
-
-      {/* WOODEN SHELF */}
-      <mesh position={[0, -1.04, 0]} receiveShadow>
-        <boxGeometry args={[56, 0.28, 2.9]} />
-        <meshStandardMaterial map={woodTex} roughness={0.82} />
-      </mesh>
-
-      {/* GOLD EDGE */}
-      <mesh position={[0, -1.16, 1.4]}>
-        <boxGeometry args={[56, 0.08, 0.1]} />
-        <meshStandardMaterial
-          color={theme.trim}
-          roughness={0.45}
-          metalness={0.2}
-        />
-      </mesh>
-
-      {/* LIBRARY BASE */}
-      <mesh position={[0, -4.8, -0.35]} receiveShadow>
-        <boxGeometry args={[56, 7.2, 1.9]} />
-        <meshStandardMaterial color={theme.wood} roughness={0.9} />
-      </mesh>
-
-      <ContactShadows
-        position={[0, -0.89, 0]}
-        opacity={0.42}
-        scale={34}
-        blur={2.2}
-        far={2.5}
-        color={theme.shadow}
-      />
+      <ShelfRig shelf={shelf}>
+        {rows.map((row, r) => {
+          const current = r === shelf;
+          const selectedIndex = current ? row.findIndex((b) => b.id === selectedId) : -1;
+          return (
+            <group key={r} position={[0, -r * GAP, 0]}>
+              <group position={[0, 0.05, 0]}>
+                {row.map((book, i) => (
+                  <Book3D
+                    key={book.id}
+                    book={book}
+                    index={i}
+                    total={row.length}
+                    selectedIndex={selectedIndex}
+                    dim={!current}
+                    arriving={book.id === arrivalId}
+                    onSelect={() =>
+                      current ? onSelect(selectedId === book.id ? null : book.id) : onLower()
+                    }
+                  />
+                ))}
+              </group>
+              <mesh position={[0, -1.04, 0]} receiveShadow>
+                <boxGeometry args={[56, 0.28, 2.9]} />
+                <meshStandardMaterial map={woodTex} roughness={0.82} />
+              </mesh>
+              <mesh position={[0, -1.16, 1.4]}>
+                <boxGeometry args={[56, 0.08, 0.1]} />
+                <meshStandardMaterial color={theme.trim} roughness={0.45} metalness={0.2} />
+              </mesh>
+            </group>
+          );
+        })}
+      </ShelfRig>
     </>
   );
 }
@@ -657,7 +671,7 @@ async function findCrop(pdf: any): Promise<Crop> {
     canvas.width = Math.floor(viewport.width);
     canvas.height = Math.floor(viewport.height);
     const ctx = canvas.getContext("2d")!;
-    await page.render({ canvasContext: ctx, viewport }).promise;
+    await page.render({ canvas, canvasContext: ctx, viewport }).promise;
     const px = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
 
     for (let y = 0; y < canvas.height; y++) {
@@ -682,7 +696,6 @@ async function findCrop(pdf: any): Promise<Crop> {
     h: Math.min(1, bottom + 0.02) - y,
   };
 }
-
 // ===================== صفحة واحدة من الكتاب =====================
 
 type Rect = { x: number; y: number; w: number; h: number };
@@ -758,6 +771,7 @@ function PdfPage({
         hidden.width = Math.floor(viewport.width);
         hidden.height = Math.floor(viewport.height);
         renderTask = pdfPage.render({
+          canvas: hidden,
           canvasContext: hidden.getContext("2d")!,
           viewport,
         });
@@ -955,7 +969,6 @@ async function translateLong(text: string) {
   }
   return results.join(" ");
 }
-
 // ===================== BOOK READER =====================
 
 interface BookReaderProps {
@@ -1013,11 +1026,7 @@ function BookReader({ url, title, rtl, theme, addons, onClose, onProgress }: Boo
 
     (async () => {
       try {
-        const pdfjs = await import("pdfjs-dist");
-        pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-          "pdfjs-dist/build/pdf.worker.min.mjs",
-          import.meta.url
-        ).toString();
+        const pdfjs = await getPdfJs();
         if (cancelled) return;
 
         const base = `https://unpkg.com/pdfjs-dist@${pdfjs.version}`;
@@ -1236,9 +1245,15 @@ function BookReader({ url, title, rtl, theme, addons, onClose, onProgress }: Boo
   };
 
   const skin = PAPERS[paper];
-  const btn = { backgroundColor: skin.btn, color: "#fff8ea" };
+  // أزرار شفافة بلون حبر الورق
+  const btn = {
+    backgroundColor: "transparent",
+    color: skin.ink,
+    border: `1px solid ${skin.ink}40`,
+    backdropFilter: "blur(8px)",
+  };
   const small = "rounded-lg px-3 py-1.5 text-sm cursor-pointer";
-
+  
   return (
     <div className="absolute inset-0 z-40 bg-black/85 flex items-center justify-center p-3">
       <div
@@ -1258,75 +1273,50 @@ function BookReader({ url, title, rtl, theme, addons, onClose, onProgress }: Boo
           className="flex items-center gap-2 flex-wrap p-3 border-b shrink-0"
           style={{ borderColor: skin.btn + "55" }}
         >
-          <h2
-            dir="auto"
-            className="classic text-lg truncate flex-1 min-w-32"
-            style={{ color: skin.ink }}
-          >
+          <h2 dir="auto" className="classic text-lg truncate flex-1 min-w-32" style={{ color: skin.ink }}>
             {title}
           </h2>
-              <select
-                value={paper}
-                onChange={(e) => setPaper(e.target.value as Paper)}
-                style={btn}
-                className={small}
-              >
-                {(Object.keys(PAPERS) as Paper[]).map((k) => (
-                  <option key={k} value={k}>
-                    {rtl ? PAPERS[k].ar : PAPERS[k].en}
-                  </option>
-                ))}
-              </select>
-              <button
-                style={btn}
-                className={small}
-                onClick={() => setZoom((z) => Math.max(0.8, z - 0.1))}
-              >
-                أ−
-              </button>
-              <button
-                style={btn}
-                className={small}
-                onClick={() => setZoom((z) => Math.min(1.8, z + 0.1))}
-              >
-                أ+
-              </button>
-              <button
-                style={btn}
-                className={small}
-                onClick={() => {
-                  if (!spread && !document.fullscreenElement) toggleFull();
-                  setSpread(!spread);
-                }}
-              >
-                {spread
-                  ? rtl ? "صفحة واحدة" : "One page"
-                  : rtl ? "صفحتين" : "Two pages"}
-              </button>
-              {canSelect && (
-              <button
-                style={btn}
-                className={`${small} ${selecting ? "ring-2 ring-blue-500" : ""}`}
-                onClick={() => setSelecting(!selecting)}
-              >
-                {selecting
-                  ? rtl ? "إيقاف التحديد" : "Stop selecting"
-                  : rtl ? "تحديد نص" : "Select text"}
-              </button>
-              )}
-              {(canSaveWords || canNote) && (
-                <button
-                  style={btn}
-                  className={small}
-                  onClick={() => setListOpen(!listOpen)}
-                >
-                  {rtl ? "قاموس الكتاب" : "Book dictionary"} ({shownMarks.length})
-                </button>
-              )}
+          <select value={paper} onChange={(e) => setPaper(e.target.value as Paper)} style={btn} className={small}>
+            {(Object.keys(PAPERS) as Paper[]).map((k) => (
+              <option key={k} value={k} style={{ backgroundColor: skin.bg, color: skin.ink }}>
+                {rtl ? PAPERS[k].ar : PAPERS[k].en}
+              </option>
+            ))}
+          </select>
+          <button style={btn} className={small} onClick={() => setZoom((z) => Math.max(0.8, z - 0.1))}>
+            أ−
+          </button>
+          <button style={btn} className={small} onClick={() => setZoom((z) => Math.min(1.8, z + 0.1))}>
+            أ+
+          </button>
+          <button
+            style={btn}
+            className={small}
+            onClick={() => {
+              if (!spread && !document.fullscreenElement) toggleFull();
+              setSpread(!spread);
+            }}
+          >
+            {spread ? (rtl ? "صفحة واحدة" : "One page") : rtl ? "صفحتين" : "Two pages"}
+          </button>
+          {canSelect && (
+            <button
+              style={btn}
+              className={`${small} ${selecting ? "ring-2 ring-blue-500" : ""}`}
+              onClick={() => setSelecting(!selecting)}
+            >
+              {selecting
+                ? rtl ? "إيقاف التحديد" : "Stop selecting"
+                : rtl ? "تحديد نص" : "Select text"}
+            </button>
+          )}
+          {(canSaveWords || canNote) && (
+            <button style={btn} className={small} onClick={() => setListOpen(!listOpen)}>
+              {rtl ? "قاموس الكتاب" : "Book dictionary"} ({shownMarks.length})
+            </button>
+          )}
           <button style={btn} className={small} onClick={toggleFull}>
-            {full
-              ? rtl ? "تصغير" : "Exit full screen"
-              : rtl ? "ملء الشاشة" : "Full screen"}
+            {full ? (rtl ? "تصغير" : "Exit full screen") : rtl ? "ملء الشاشة" : "Full screen"}
           </button>
           <button
             className="text-xl px-2"
@@ -1350,100 +1340,66 @@ function BookReader({ url, title, rtl, theme, addons, onClose, onProgress }: Boo
           {!doc && !error && (
             <p className="text-center">{rtl ? "جارٍ التحميل..." : "Loading..."}</p>
           )}
-
           {doc && area.w > 0 && (
-            <div
-              dir={bookRtl ? "rtl" : "ltr"}
-              className="flex justify-center items-start gap-6 w-max min-w-full"
-            >
-              {(pair ? [page, page + 1] : [page])
-                .map((n) => (
-                  <PdfPage
-                    key={n}
-                    doc={doc}
-                    num={n + 1}
-                    night={!!PAPERS[paper].dark}
-                    maxW={spread ? (area.w - 24) / 2 : Math.min(area.w, 900)}
-                    crop={n === 0 ? FULL : crop}
-                    zoom={zoom}
-                    maxH={spread ? area.h : undefined}
-                    selecting={selecting && canSelect}
-                    marks={shownMarks.filter((m) => m.page === n)}
-                    lang={bookRtl ? "ara" : "eng"}
-                    rtl={rtl}
-                    onPick={(t, x, y, pg, r) => void showPicked(t, x, y, pg, r)}
-                  />
-                ))}
+            <div dir={bookRtl ? "rtl" : "ltr"} className="flex justify-center items-start gap-6 w-max min-w-full">
+              {(pair ? [page, page + 1] : [page]).map((n) => (
+                <PdfPage
+                  key={n}
+                  doc={doc}
+                  num={n + 1}
+                  night={!!PAPERS[paper].dark}
+                  maxW={spread ? (area.w - 24) / 2 : Math.min(area.w, 900)}
+                  crop={n === 0 ? FULL : crop}
+                  zoom={zoom}
+                  maxH={spread ? area.h : undefined}
+                  selecting={selecting && canSelect}
+                  marks={shownMarks.filter((m) => m.page === n)}
+                  lang={bookRtl ? "ara" : "eng"}
+                  rtl={rtl}
+                  onPick={(t, x, y, pg, r) => void showPicked(t, x, y, pg, r)}
+                />
+              ))}
             </div>
           )}
-
         </div>
 
         {doc && (
           <>
-          <div className="h-1.5 shrink-0" style={{ backgroundColor: skin.btn + "33" }}>
-            <div
-              className="h-full transition-all"
-              style={{ width: `${percent}%`, backgroundColor: skin.btn }}
-            />
-          </div>
-          <div
-            className="flex items-center justify-between gap-3 p-3 border-t shrink-0"
-            style={{ borderColor: skin.btn + "55" }}
-          >
-            <button
-              style={btn}
-              className="rounded-lg px-5 py-2 disabled:opacity-30"
-              disabled={page === 0}
-              onClick={() => go(-1)}
-            >
-              {rtl ? "السابق" : "Previous"}
-            </button>
-            <div className="flex items-center justify-center gap-3 flex-wrap text-sm">
-              <span dir="ltr">
-                {label} / {total}
-              </span>
-              <span>{rtl ? `التقدم ${percent}%` : `${percent}% read`}</span>
-              <button style={btn} className={small} onClick={saveProgress}>
-                {saved
-                  ? rtl ? "تم الحفظ ✓" : "Saved ✓"
-                  : rtl ? "حفظ التقدم" : "Save progress"}
-              </button>
-              {mark !== null && mark !== page && (
-                <button
-                  className="underline"
-                  onClick={() => setPage(Math.min(mark, total - 1))}
-                >
-                  {rtl ? `ارجع للمحفوظ (${mark + 1})` : `Go to saved (${mark + 1})`}
-                </button>
-              )}
+            <div className="h-1.5 shrink-0" style={{ backgroundColor: skin.btn + "33" }}>
+              <div className="h-full transition-all" style={{ width: `${percent}%`, backgroundColor: skin.btn }} />
             </div>
-            <button
-              style={btn}
-              className="rounded-lg px-5 py-2 disabled:opacity-30"
-              disabled={lastIndex >= total - 1}
-              onClick={() => go(1)}
+            <div
+              className="flex items-center justify-between gap-3 p-3 border-t shrink-0"
+              style={{ borderColor: skin.btn + "55" }}
             >
-              {rtl ? "التالي" : "Next"}
-            </button>
-          </div>
+              <button style={btn} className="rounded-lg px-5 py-2 disabled:opacity-30" disabled={page === 0} onClick={() => go(-1)}>
+                {rtl ? "السابق" : "Previous"}
+              </button>
+              <div className="flex items-center justify-center gap-3 flex-wrap text-sm">
+                <span dir="ltr">{label} / {total}</span>
+                <span>{rtl ? `التقدم ${percent}%` : `${percent}% read`}</span>
+                <button style={btn} className={small} onClick={saveProgress}>
+                  {saved ? (rtl ? "تم الحفظ ✓" : "Saved ✓") : rtl ? "حفظ التقدم" : "Save progress"}
+                </button>
+                {mark !== null && mark !== page && (
+                  <button className="underline" onClick={() => setPage(Math.min(mark, total - 1))}>
+                    {rtl ? `ارجع للمحفوظ (${mark + 1})` : `Go to saved (${mark + 1})`}
+                  </button>
+                )}
+              </div>
+              <button style={btn} className="rounded-lg px-5 py-2 disabled:opacity-30" disabled={lastIndex >= total - 1} onClick={() => go(1)}>
+                {rtl ? "التالي" : "Next"}
+              </button>
+            </div>
           </>
         )}
 
         {picked && (
           <div
             className="absolute z-50 w-80 max-h-[340px] overflow-auto rounded-xl border p-3 shadow-2xl text-sm"
-            style={{
-              left: picked.x,
-              top: picked.y,
-              backgroundColor: skin.bg,
-              borderColor: skin.btn,
-              color: skin.ink,
-            }}
+            style={{ left: picked.x, top: picked.y, backgroundColor: skin.bg, borderColor: skin.btn, color: skin.ink }}
           >
-            <p dir="auto" className="opacity-70 line-clamp-3">
-              {picked.text}
-            </p>
+            <p dir="auto" className="opacity-70 line-clamp-3">{picked.text}</p>
             {canTranslate && (
               <p dir="auto" className="my-2 text-base font-semibold">
                 {translation || (rtl ? "جارٍ الترجمة..." : "Translating...")}
@@ -1474,16 +1430,10 @@ function BookReader({ url, title, rtl, theme, addons, onClose, onProgress }: Boo
                   {rtl ? "نطق" : "Pronounce"}
                 </button>
               )}
-              <button
-                style={btn}
-                className={small}
-                onClick={() => void navigator.clipboard.writeText(picked.text)}
-              >
+              <button style={btn} className={small} onClick={() => void navigator.clipboard.writeText(picked.text)}>
                 {rtl ? "نسخ" : "Copy"}
               </button>
-              <button className={small} onClick={() => setPicked(null)}>
-                ✕
-              </button>
+              <button className={small} onClick={() => setPicked(null)}>✕</button>
             </div>
           </div>
         )}
@@ -1491,11 +1441,7 @@ function BookReader({ url, title, rtl, theme, addons, onClose, onProgress }: Boo
         {listOpen && (canSaveWords || canNote) && (
           <div
             className="absolute z-40 top-16 bottom-20 end-3 w-80 max-w-[90%] overflow-auto rounded-xl border p-3 shadow-2xl text-sm"
-            style={{
-              backgroundColor: skin.bg,
-              borderColor: skin.btn,
-              color: skin.ink,
-            }}
+            style={{ backgroundColor: skin.bg, borderColor: skin.btn, color: skin.ink }}
           >
             <div className="flex justify-between items-center mb-2">
               <strong>{rtl ? "قاموس الكتاب" : "Book dictionary"}</strong>
@@ -1503,19 +1449,13 @@ function BookReader({ url, title, rtl, theme, addons, onClose, onProgress }: Boo
             </div>
             {!shownMarks.length && (
               <p className="py-4">
-                {rtl
-                  ? "حدد نص من الكتاب واحفظه، ويطلع لك هنا."
-                  : "Select text in the book and save it to see it here."}
+                {rtl ? "حدد نص من الكتاب واحفظه، ويطلع لك هنا." : "Select text in the book and save it to see it here."}
               </p>
             )}
             {[...shownMarks]
               .sort((x, y) => x.page - y.page)
               .map((m) => (
-                <div
-                  key={m.id}
-                  className="flex gap-2 border-t py-2"
-                  style={{ borderColor: skin.btn + "55" }}
-                >
+                <div key={m.id} className="flex gap-2 border-t py-2" style={{ borderColor: skin.btn + "55" }}>
                   <button
                     className="flex-1 text-start hover:opacity-70"
                     onClick={() => {
@@ -1527,17 +1467,12 @@ function BookReader({ url, title, rtl, theme, addons, onClose, onProgress }: Boo
                     {m.translation && <div dir="auto">{m.translation}</div>}
                     {m.note && <div dir="auto" className="italic">{m.note}</div>}
                     <div className="opacity-60 text-xs">
-                      {m.kind === "note"
-                        ? rtl ? "ملاحظة" : "Note"
-                        : rtl ? "قاموس" : "Word"}
+                      {m.kind === "note" ? (rtl ? "ملاحظة" : "Note") : rtl ? "قاموس" : "Word"}
                       {" · "}
                       {rtl ? `صفحة ${m.page + 1}` : `Page ${m.page + 1}`}
                     </div>
                   </button>
-                  <button
-                    aria-label={rtl ? "حذف" : "Delete"}
-                    onClick={() => storeMarks(marks.filter((x) => x.id !== m.id))}
-                  >
+                  <button aria-label={rtl ? "حذف" : "Delete"} onClick={() => storeMarks(marks.filter((x) => x.id !== m.id))}>
                     ✕
                   </button>
                 </div>
@@ -1584,8 +1519,7 @@ function booksDb<T>(
 function toBookItem(saved: SavedBook): BookItem {
   let progress = 0;
   try {
-    progress =
-      Number(localStorage.getItem(`timeless:${saved.title}:progress`)) || 0;
+    progress = Number(localStorage.getItem(`timeless:${saved.title}:progress`)) || 0;
   } catch {}
   return {
     id: saved.id,
@@ -1610,8 +1544,19 @@ const normalize = (value: string) =>
     .replace(/ة/g, "ه")
     .replace(/ى/g, "ي");
 
+// بصمة الملف لكشف المكرر
+const fileHash = async (blob: Blob) =>
+  Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()))).join();
+
 const PER_SHELF = 6;
 const DEFAULT_ADDONS = ["translate", "dictionary", "pronunciation", "notes"];
+
+type Upload = {
+  key: string;
+  name: string;
+  status: "loading" | "done" | "exists" | "error";
+  cover?: string;
+};
 
 // ===================== HOME =====================
 
@@ -1622,13 +1567,6 @@ export default function Home() {
   const [themeKey, setThemeKey] = useState<ThemeKey>("slate-gray");
   const [page, setPage] = useState<"home" | "addons">("home");
   const [addons, setAddons] = useState<string[]>(DEFAULT_ADDONS);
-
-  useEffect(() => {
-    try {
-      const stored = localStorage.getItem("timeless:addons");
-      if (stored) setAddons(JSON.parse(stored));
-    } catch {}
-  }, []);
   const [readerOpen, setReaderOpen] = useState(false);
 
   // TRANSLATION
@@ -1646,43 +1584,55 @@ export default function Home() {
   const [focusId, setFocusId] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [uploads, setUploads] = useState<Upload[]>([]);
+  const [arrivalId, setArrivalId] = useState<string | null>(null);
+  const [shelfNames, setShelfNames] = useState<Record<number, string>>({});
+  const wheelAt = useRef(0);
+
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem("timeless:addons");
+      
+      setShelfNames(JSON.parse(localStorage.getItem("timeless:shelf-names") || "{}"));
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    if (!arrivalId) return;
+    const timer = setTimeout(() => setArrivalId(null), 2200);
+    return () => clearTimeout(timer);
+  }, [arrivalId]);
 
   const shelfCount = Math.max(1, Math.ceil(books.length / PER_SHELF));
   const shelfBooks = books.slice(shelf * PER_SHELF, (shelf + 1) * PER_SHELF);
+  const nextShelf = (shelf + 1) % shelfCount;
+  const lowerBooks =
+    shelfCount > 1 ? books.slice(nextShelf * PER_SHELF, (nextShelf + 1) * PER_SHELF) : [];
+  const shelfName = shelfNames[shelf] || (rtl ? `الرف ${shelf + 1}` : `Shelf ${shelf + 1}`);
   const selectedIndex = books.findIndex((book) => book.id === selected);
   const selectedBook = selectedIndex !== -1 ? books[selectedIndex] : null;
 
   const results = query.trim()
-    ? books.filter((b) =>
-        normalize(`${b.title} ${b.author}`).includes(normalize(query.trim()))
-      )
+    ? books.filter((b) => normalize(`${b.title} ${b.author}`).includes(normalize(query.trim())))
     : books;
 
   // استرجاع الكتب المحفوظة
   useEffect(() => {
     async function load() {
-      const saved = await booksDb<SavedBook[]>("readonly", (store) =>
-        store.getAll()
-      );
+      const saved = await booksDb<SavedBook[]>("readonly", (store) => store.getAll());
       setBooks((prev) => [
         ...prev,
-        ...saved
-          .filter((item) => !prev.some((b) => b.id === item.id))
-          .map(toBookItem),
+        ...saved.filter((item) => !prev.some((b) => b.id === item.id)).map(toBookItem),
       ]);
 
       for (const item of saved) {
         if (item.cover || item.fileType !== "pdf") continue;
-        const image = await extractCover(
-          new File([item.file], `${item.title}.pdf`)
-        );
+        const image = await extractCover(new File([item.file], `${item.title}.pdf`));
         if (!image) continue;
         const cover = await (await fetch(image)).blob();
         await booksDb("readwrite", (store) => store.put({ ...item, cover }));
         const coverUrl = URL.createObjectURL(cover);
-        setBooks((prev) =>
-          prev.map((b) => (b.id === item.id ? { ...b, coverUrl } : b))
-        );
+        setBooks((prev) => prev.map((b) => (b.id === item.id ? { ...b, coverUrl } : b)));
       }
     }
     load().catch((e) => console.error("Load books error:", e));
@@ -1702,6 +1652,16 @@ export default function Home() {
     setSelected(null);
     setShelf((v) => (v + n + shelfCount) % shelfCount);
   };
+
+  function renameShelf() {
+    const name = prompt(rtl ? "اسم الرف" : "Shelf name", shelfName);
+    if (name === null) return;
+    const next = { ...shelfNames, [shelf]: name.trim() };
+    setShelfNames(next);
+    try {
+      localStorage.setItem("timeless:shelf-names", JSON.stringify(next));
+    } catch {}
+  }
 
   async function removeBook(id: string) {
     if (!confirm(rtl ? "تبي تحذف الكتاب؟" : "Delete this book?")) return;
@@ -1739,6 +1699,10 @@ export default function Home() {
       if (e.key === "Escape") setSearchOpen(false);
       if ((e.target as HTMLElement).closest("input, textarea, select")) return;
 
+      if ((e.key === "ArrowDown" || e.key === "ArrowUp") && shelfCount > 1) {
+        setSelected(null);
+        setShelf((v) => (v + (e.key === "ArrowDown" ? 1 : -1) + shelfCount) % shelfCount);
+      }
       if (e.key === "ArrowRight") stepBook(rtl ? -1 : 1);
       if (e.key === "ArrowLeft") stepBook(rtl ? 1 : -1);
       if (e.key === "Escape") {
@@ -1749,27 +1713,55 @@ export default function Home() {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [page, rtl, stepBook, readerOpen]);
+  }, [page, rtl, stepBook, readerOpen, shelfCount]);
 
   // UPLOAD
   async function handleFiles(files?: FileList | null) {
     if (!files?.length) return;
 
-    const supportedFiles = Array.from(files).filter((file) =>
-      /\.(pdf|epub)$/i.test(file.name)
-    );
+    const supportedFiles = Array.from(files).filter((file) => /\.(pdf|epub)$/i.test(file.name));
+    const queue: Upload[] = supportedFiles.map((file, i) => ({
+      key: `${Date.now()}-${i}`,
+      name: file.name.replace(/\.(pdf|epub)$/i, ""),
+      status: "loading",
+    }));
+    setUploads(queue);
+    const update = (key: string, patch: Partial<Upload>) =>
+      setUploads((list) => list.map((u) => (u.key === key ? { ...u, ...patch } : u)));
 
     // نطلب من المتصفح ما يمسح الكتب لحاله
     void navigator.storage?.persist?.();
 
-    for (const file of supportedFiles) {
+    for (const [i, file] of supportedFiles.entries()) {
+      const { key, name } = queue[i];
       try {
+        // هل الكتاب موجود من قبل؟ بالاسم أو بنفس محتوى الملف
+        const stored = await booksDb<SavedBook[]>("readonly", (s) => s.getAll()).catch(
+          () => [] as SavedBook[]
+        );
+        let twin = stored.find((s) => normalize(s.title) === normalize(name));
+        if (!twin) {
+          for (const s of stored.filter((s) => s.file.size === file.size)) {
+            if ((await fileHash(s.file)) === (await fileHash(file))) {
+              twin = s;
+              break;
+            }
+          }
+        }
+        if (twin) {
+          update(key, {
+            status: "exists",
+            cover: twin.cover ? URL.createObjectURL(twin.cover) : undefined,
+          });
+          continue;
+        }
+
         const coverUrl = await extractCover(file);
         const extension = file.name.split(".").pop()?.toLowerCase();
 
         const saved: SavedBook = {
           id: `${Date.now()}-` + Math.random().toString(36).slice(2, 8),
-          title: file.name.replace(/\.(pdf|epub)$/i, ""),
+          title: name,
           author: rtl ? "مكتبتك" : "Your Library",
           fileType: extension as "pdf" | "epub",
           file,
@@ -1787,16 +1779,18 @@ export default function Home() {
           );
         }
 
-        setBooks((prev) => [...prev, toBookItem(saved)]);
-        setFocusId(saved.id);
+        const item = toBookItem(saved);
+        setBooks((prev) => {
+          setShelf(Math.floor(prev.length / PER_SHELF));
+          return [...prev, item];
+        });
+        setSelected(null);
+        setArrivalId(saved.id);
         setPage("home");
+        update(key, { status: "done", cover: item.coverUrl });
       } catch (error) {
         console.error("Upload error:", error);
-        alert(
-          rtl
-            ? "حدث خطأ أثناء إضافة الكتاب"
-            : "There was an error adding the book"
-        );
+        update(key, { status: "error" });
       }
     }
   }
@@ -1821,48 +1815,91 @@ export default function Home() {
 
     try {
       const from =
-        sourceLang !== "auto"
-          ? sourceLang
-          : /[\u0600-\u06FF]/.test(text)
-            ? "ar"
-            : "en";
-      const to =
-        from !== targetLang ? targetLang : from === "ar" ? "en" : "ar";
+        sourceLang !== "auto" ? sourceLang : /[\u0600-\u06FF]/.test(text) ? "ar" : "en";
+      const to = from !== targetLang ? targetLang : from === "ar" ? "en" : "ar";
 
       const response = await fetch(
         "https://api.mymemory.translated.net/get?" +
           new URLSearchParams({ q: text, langpair: `${from}|${to}` })
       );
-
       if (!response.ok) throw new Error("Translation failed");
 
       const data = await response.json();
-      if (data.responseStatus !== 200) {
-        throw new Error("Translation unavailable");
-      }
+      if (data.responseStatus !== 200) throw new Error("Translation unavailable");
 
       setTranslatedText(data.responseData.translatedText);
     } catch {
       setTranslateError(
-        rtl
-          ? "تعذرت الترجمة، حاول مرة أخرى."
-          : "Translation failed. Please try again."
+        rtl ? "تعذرت الترجمة، حاول مرة أخرى." : "Translation failed. Please try again."
       );
     } finally {
       setTranslateLoading(false);
     }
   }
-
   return (
     <main
       dir={rtl ? "rtl" : "ltr"}
       style={{ backgroundColor: theme.pageBg, color: theme.text }}
-      className={
-        page === "home"
-          ? "h-screen flex flex-col overflow-hidden"
-          : "min-h-screen flex flex-col"
-      }
+      className={page === "home" ? "h-screen flex flex-col overflow-hidden" : "min-h-screen flex flex-col"}
     >
+      <style>{`
+        .glass {
+          background: color-mix(in srgb, currentColor 6%, transparent);
+          border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+          border-radius: 999px;
+          backdrop-filter: blur(10px);
+        }
+      `}</style>
+
+      {/* لوحة الرفع */}
+      {uploads.length > 0 && (
+        <div
+          role="status"
+          style={{ backgroundColor: theme.headerBg + "cc", borderColor: theme.border, color: theme.text }}
+          className="fixed bottom-4 right-4 z-[120] w-80 max-w-[90vw] rounded-3xl border p-4 shadow-2xl backdrop-blur-md"
+        >
+          <div className="flex items-center gap-3 text-sm">
+            <strong className="flex-1">
+              {uploads.some((u) => u.status === "loading")
+                ? rtl ? "جارٍ الرفع..." : "Uploading..."
+                : rtl ? "انتهى الرفع" : "Upload complete"}
+            </strong>
+            <span dir="ltr">
+              ✓ {uploads.filter((u) => u.status === "done").length} · ⚠{" "}
+              {uploads.filter((u) => u.status === "exists" || u.status === "error").length}
+            </span>
+            <button aria-label={rtl ? "إغلاق" : "Close"} onClick={() => setUploads([])}>✕</button>
+          </div>
+          <div className="h-1 my-3 rounded-full" style={{ backgroundColor: theme.border }}>
+            <div
+              className="h-full rounded-full transition-all duration-500"
+              style={{
+                backgroundColor: theme.accent,
+                width: `${(uploads.filter((u) => u.status !== "loading").length / uploads.length) * 100}%`,
+              }}
+            />
+          </div>
+          <div className="flex gap-3 overflow-x-auto">
+            {uploads.map((u) => (
+              <div key={u.key} className="w-24 shrink-0 text-center text-xs">
+                <div
+                  className={`mx-auto w-20 h-28 rounded border bg-cover bg-center ${
+                    u.status === "loading" ? "animate-pulse" : ""
+                  } ${u.status === "exists" ? "border-dashed opacity-70" : ""}`}
+                  style={{ borderColor: theme.accent, backgroundImage: u.cover ? `url(${u.cover})` : undefined }}
+                />
+                <div dir="auto" className="truncate mt-2">{u.name}</div>
+                <div style={{ color: theme.accent }}>
+                  {u.status === "done" && (rtl ? "وصل ✓" : "Added ✓")}
+                  {u.status === "exists" && (rtl ? "موجود من قبل" : "Already here")}
+                  {u.status === "error" && (rtl ? "فشل الرفع" : "Failed")}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* HEADER */}
       <header
         style={{ backgroundColor: theme.headerBg, borderColor: theme.border }}
@@ -1873,28 +1910,19 @@ export default function Home() {
             setPage("home");
             setSelected(null);
           }}
-          style={{
-            backgroundColor:
-              themeKey === "light-wood" ? "#202327" : "transparent",
-          }}
-          className="text-start rounded-lg px-3 py-1"
+          style={{ color: theme.text }}
+          className="glass text-start px-6 py-2"
         >
-          <div
-            style={{ color: "#d8c7a3" }}
-            className="classic text-2xl md:text-3xl tracking-[.16em]"
-          >
+          <div style={{ color: theme.accent }} className="classic text-2xl md:text-3xl tracking-[.16em]">
             TIMELESS
           </div>
-          <div
-            style={{ color: "#9fa6b2" }}
-            className="text-[8px] tracking-[.3em] mt-1"
-          >
+          <div style={{ color: theme.muted }} className="text-[8px] tracking-[.3em] mt-1">
             READ · LEARN · REMEMBER
           </div>
         </button>
 
         <nav className="flex items-center gap-2 flex-wrap">
-          {(["home", "addons"] as const).map((target) => (
+          {(["home"] as const).map((target) => (
             <button
               key={target}
               onClick={() => {
@@ -1903,20 +1931,13 @@ export default function Home() {
                 setReaderOpen(false);
               }}
               style={{ color: page === target ? theme.accent : theme.muted }}
-              className={`px-4 py-2 text-sm hover:opacity-75 ${
-                page === target ? "underline underline-offset-8" : ""
-              }`}
+              className="glass px-4 py-2 text-sm hover:opacity-75"
             >
-              {target === "home"
-                ? rtl ? "الرئيسية" : "Home"
-                : rtl ? "الإضافات" : "Add-ons"}
+              {target === "home" ? (rtl ? "الرئيسية" : "Home") : rtl ? "الإضافات" : "Add-ons"}
             </button>
           ))}
 
-          <label
-            style={{ color: theme.muted }}
-            className="px-4 py-2 text-sm cursor-pointer hover:opacity-75"
-          >
+          <label style={{ color: theme.muted }} className="glass px-4 py-2 text-sm cursor-pointer hover:opacity-75">
             {rtl ? "أضف كتابك" : "Add Your Book"}
             <input
               type="file"
@@ -1937,34 +1958,23 @@ export default function Home() {
               setSearchOpen(true);
             }}
             style={{ color: theme.muted }}
-            className="px-4 py-2 text-sm hover:opacity-75"
+            className="glass px-4 py-2 text-sm hover:opacity-75"
           >
             {rtl ? "بحث" : "Search"}
           </button>
 
-          <button
-            onClick={() => setTranslateOpen(true)}
-            style={{ color: theme.muted }}
-            className="px-4 py-2 text-sm hover:opacity-75"
-          >
-            {rtl ? "ترجمة" : "Translate"}
-          </button>
+          
         </nav>
 
         <div className="flex items-center gap-2 flex-wrap">
           <select
             value={themeKey}
             onChange={(e) => setThemeKey(e.target.value as ThemeKey)}
-            style={{
-              backgroundColor: theme.headerBg,
-              borderColor: theme.border,
-              color: theme.accent,
-              colorScheme: themeKey === "light-wood" ? "light" : "dark",
-            }}
-            className="rounded-lg px-2 py-2 text-sm cursor-pointer"
+            style={{ color: theme.accent, colorScheme: themeKey === "light-wood" ? "light" : "dark" }}
+            className="glass px-3 py-2 text-sm cursor-pointer"
           >
             {(Object.keys(THEMES) as ThemeKey[]).map((k) => (
-              <option key={k} value={k}>
+              <option key={k} value={k} style={{ backgroundColor: theme.headerBg }}>
                 {rtl ? THEMES[k].labelAr : THEMES[k].labelEn}
               </option>
             ))}
@@ -1972,8 +1982,8 @@ export default function Home() {
 
           <button
             onClick={() => setLang(lang === "en" ? "ar" : "en")}
-            style={{ borderColor: theme.border, color: theme.accent }}
-            className="border rounded-full px-3 py-1 text-xs"
+            style={{ color: theme.accent }}
+            className="glass px-4 py-2 text-xs"
           >
             {rtl ? "English" : "عربي"}
           </button>
@@ -1988,11 +1998,7 @@ export default function Home() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            style={{
-              backgroundColor: theme.headerBg,
-              borderColor: theme.border,
-              color: theme.text,
-            }}
+            style={{ backgroundColor: theme.headerBg, borderColor: theme.border, color: theme.text }}
             className="w-full max-w-lg max-h-[70vh] flex flex-col rounded-2xl border p-4 shadow-2xl"
           >
             <input
@@ -2013,18 +2019,14 @@ export default function Home() {
                   style={{ borderColor: theme.border }}
                   className="w-full text-start border-b px-2 py-3 hover:opacity-70"
                 >
-                  <div dir="auto" style={{ color: theme.accent }}>
-                    {b.title}
-                  </div>
+                  <div dir="auto" style={{ color: theme.accent }}>{b.title}</div>
                   <div style={{ color: theme.muted }} className="text-xs">
                     {b.author} · {b.progress}%
                   </div>
                 </button>
               ))}
               {!results.length && (
-                <p className="text-center py-6">
-                  {rtl ? "ما فيه كتاب بهذا الاسم" : "No matching books"}
-                </p>
+                <p className="text-center py-6">{rtl ? "ما فيه كتاب بهذا الاسم" : "No matching books"}</p>
               )}
             </div>
           </div>
@@ -2035,31 +2037,18 @@ export default function Home() {
       {translateOpen && (
         <div className="fixed inset-0 z-[100] bg-black/70 flex items-center justify-center p-4">
           <div
-            style={{
-              backgroundColor: theme.headerBg,
-              borderColor: theme.border,
-              color: theme.text,
-            }}
+            style={{ backgroundColor: theme.headerBg, borderColor: theme.border, color: theme.text }}
             className="w-full max-w-xl rounded-2xl border p-6 shadow-2xl"
           >
             <div className="flex justify-between items-center mb-5">
               <h2 style={{ color: theme.accent }} className="classic text-2xl">
                 {rtl ? "المترجم الفوري" : "Instant Translator"}
               </h2>
-              <button
-                onClick={() => setTranslateOpen(false)}
-                className="text-xl"
-              >
-                ✕
-              </button>
+              <button onClick={() => setTranslateOpen(false)} className="text-xl">✕</button>
             </div>
 
             <div className="grid grid-cols-2 gap-3 mb-4">
-              <select
-                value={sourceLang}
-                onChange={(e) => setSourceLang(e.target.value)}
-                className="rounded-lg p-3 text-black bg-white"
-              >
+              <select value={sourceLang} onChange={(e) => setSourceLang(e.target.value)} className="rounded-lg p-3 text-black bg-white">
                 <option value="auto">Auto detect</option>
                 <option value="en">English</option>
                 <option value="ar">العربية</option>
@@ -2067,12 +2056,7 @@ export default function Home() {
                 <option value="de">Deutsch</option>
                 <option value="es">Español</option>
               </select>
-
-              <select
-                value={targetLang}
-                onChange={(e) => setTargetLang(e.target.value)}
-                className="rounded-lg p-3 text-black bg-white"
-              >
+              <select value={targetLang} onChange={(e) => setTargetLang(e.target.value)} className="rounded-lg p-3 text-black bg-white">
                 <option value="ar">العربية</option>
                 <option value="en">English</option>
                 <option value="fr">Français</option>
@@ -2097,26 +2081,14 @@ export default function Home() {
               {translateLoading ? "جارٍ الترجمة..." : "ترجم الآن"}
             </button>
 
-            {translateError && (
-              <p className="text-red-400 mt-3 text-sm">{translateError}</p>
-            )}
+            {translateError && <p className="text-red-400 mt-3 text-sm">{translateError}</p>}
 
             {translatedText && (
-              <div
-                style={{
-                  backgroundColor: theme.pageBg,
-                  borderColor: theme.border,
-                }}
-                className="border rounded-xl p-4 mt-4"
-              >
-                <p style={{ color: theme.accent }} className="mb-2">
-                  الترجمة:
-                </p>
+              <div style={{ backgroundColor: theme.pageBg, borderColor: theme.border }} className="border rounded-xl p-4 mt-4">
+                <p style={{ color: theme.accent }} className="mb-2">الترجمة:</p>
                 <p className="whitespace-pre-wrap">{translatedText}</p>
                 <button
-                  onClick={() => {
-                    void navigator.clipboard.writeText(translatedText);
-                  }}
+                  onClick={() => void navigator.clipboard.writeText(translatedText)}
                   style={{ color: theme.accent }}
                   className="text-sm mt-3 underline"
                 >
@@ -2130,106 +2102,85 @@ export default function Home() {
 
       {/* HOME */}
       {page === "home" && (
-        <section className="flex-1 min-h-0 w-full relative overflow-hidden">
+        <section
+          className="flex-1 min-h-0 w-full relative overflow-hidden"
+          onWheel={(e) => {
+            if (readerOpen || shelfCount < 2 || Math.abs(e.deltaY) < 20) return;
+            if (Date.now() - wheelAt.current < 700) return;
+            wheelAt.current = Date.now();
+            goShelf(e.deltaY > 0 ? 1 : -1);
+          }}
+        >
           <Canvas
             shadows
-            camera={{ position: [0, 0.1, 6.2], fov: 40 }}
+            camera={{ position: [0, -0.95, 7.6], rotation: [0, 0, 0], fov: 40 }}
             dpr={[1, 1.75]}
             gl={{ antialias: true, alpha: false }}
             onPointerMissed={() => setSelected(null)}
           >
             <LibraryScene
+              allBooks={books}
               books={shelfBooks}
               selectedId={selected}
               onSelect={setSelected}
               theme={theme}
+              lower={lowerBooks}
+              shelf={shelf}
+              arrivalId={arrivalId}
+              onLower={() => goShelf(1)}
             />
           </Canvas>
 
           <button
             type="button"
             onClick={() => stepBook(1)}
-            style={{
-              backgroundColor: theme.headerBg,
-              borderColor: theme.border,
-              color: theme.accent,
-            }}
-            className="absolute top-1/2 -translate-y-1/2 end-4 w-12 h-12 rounded-full border text-2xl z-20"
+            style={{ color: theme.accent }}
+            className="glass absolute top-1/2 -translate-y-1/2 end-4 w-12 h-12 text-2xl z-20"
           >
             {rtl ? "‹" : "›"}
           </button>
-
           <button
             type="button"
             onClick={() => stepBook(-1)}
-            style={{
-              backgroundColor: theme.headerBg,
-              borderColor: theme.border,
-              color: theme.accent,
-            }}
-            className="absolute top-1/2 -translate-y-1/2 start-4 w-12 h-12 rounded-full border text-2xl z-20"
+            style={{ color: theme.accent }}
+            className="glass absolute top-1/2 -translate-y-1/2 start-4 w-12 h-12 text-2xl z-20"
           >
             {rtl ? "›" : "‹"}
           </button>
 
-          {!selectedBook && shelfCount > 1 && (
+          {!selectedBook && (
             <div
-              style={{ backgroundColor: theme.headerBg, color: theme.text }}
-              className="absolute bottom-5 left-1/2 -translate-x-1/2 flex items-center gap-4 rounded-full px-4 py-2 text-sm z-20"
+              style={{ color: theme.text }}
+              className="glass whitespace-nowrap absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-4 px-4 py-2 text-sm z-20"
             >
-              <button onClick={() => goShelf(-1)}>
-                {rtl ? "الرف السابق" : "Previous shelf"}
+              <button aria-label={rtl ? "الرف اللي فوق" : "Shelf above"} onClick={() => goShelf(-1)}>▲</button>
+              <button onClick={renameShelf} title={rtl ? "تغيير الاسم" : "Rename"}>
+                <span dir="auto">{shelfName}</span> ✎
               </button>
-              <span style={{ color: theme.accent }} dir="ltr">
-                {shelf + 1} / {shelfCount}
-              </span>
-              <button onClick={() => goShelf(1)}>
-                {rtl ? "الرف التالي" : "Next shelf"}
-              </button>
+              <span style={{ color: theme.accent }} dir="ltr">{shelf + 1} / {shelfCount}</span>
+              <button aria-label={rtl ? "الرف اللي تحت" : "Shelf below"} onClick={() => goShelf(1)}>▼</button>
             </div>
           )}
 
           {selectedBook && (
             <div
-              style={{
-                backgroundColor: theme.headerBg,
-                borderColor: theme.border,
-              }}
-              className="absolute bottom-5 left-1/2 -translate-x-1/2 w-[92%] max-w-md border rounded-xl p-4 text-center shadow-2xl z-20"
+              style={{ backgroundColor: theme.headerBg + "b3", borderColor: theme.border }}
+              className="absolute bottom-5 left-1/2 -translate-x-1/2 w-[92%] max-w-md border rounded-xl p-4 text-center shadow-2xl backdrop-blur-md z-20"
             >
-              <div
-                style={{ color: theme.accent }}
-                className="classic text-xl"
-              >
-                {selectedBook.title}
-              </div>
+              <div style={{ color: theme.accent }} className="classic text-xl">{selectedBook.title}</div>
               <p style={{ color: theme.muted }} className="text-xs mt-1">
                 {selectedBook.author} · {selectedBook.progress}%
               </p>
               <div className="flex items-center justify-center gap-3 mt-3">
-                <button
-                  onClick={() => openReader(selectedBook)}
-                  style={{
-                    backgroundColor: theme.btnBg,
-                    color: theme.btnText,
-                  }}
-                  className="px-6 py-2.5 text-xs rounded"
-                >
+                <button onClick={() => openReader(selectedBook)} style={{ color: theme.accent }} className="glass px-6 py-2.5 text-xs">
                   {rtl ? "اقرأ الكتاب" : "READ BOOK"}
                 </button>
                 {!BOOKS.some((b) => b.id === selectedBook.id) && (
-                  <button
-                    onClick={() => void removeBook(selectedBook.id)}
-                    className="text-xs px-3 py-2 text-red-500"
-                  >
+                  <button onClick={() => void removeBook(selectedBook.id)} className="text-xs px-3 py-2 text-red-500">
                     {rtl ? "حذف" : "Delete"}
                   </button>
                 )}
-                <button
-                  onClick={() => setSelected(null)}
-                  style={{ color: theme.muted }}
-                  className="text-xs px-3 py-2"
-                >
+                <button onClick={() => setSelected(null)} style={{ color: theme.muted }} className="text-xs px-3 py-2">
                   {rtl ? "إغلاق" : "Close"}
                 </button>
               </div>
@@ -2246,11 +2197,7 @@ export default function Home() {
               addons={addons}
               onClose={() => setReaderOpen(false)}
               onProgress={(progress) =>
-                setBooks((prev) =>
-                  prev.map((b) =>
-                    b.id === selectedBook.id ? { ...b, progress } : b
-                  )
-                )
+                setBooks((prev) => prev.map((b) => (b.id === selectedBook.id ? { ...b, progress } : b)))
               }
             />
           )}
@@ -2264,48 +2211,25 @@ export default function Home() {
             <h1 style={{ color: theme.accent }} className="classic text-5xl">
               {rtl ? "إضافات القراءة" : "Reading Add-ons"}
             </h1>
-
             <div className="grid sm:grid-cols-2 gap-4 mt-8">
               {FEATURES.map(([id, en, ar]) => {
                 const on = addons.includes(id);
-
                 return (
-                  <div
-                    key={id}
-                    style={{
-                      backgroundColor: theme.headerBg,
-                      borderColor: theme.border,
-                    }}
-                    className="p-6 rounded-xl border"
-                  >
+                  <div key={id} style={{ backgroundColor: theme.headerBg, borderColor: theme.border }} className="p-6 rounded-xl border">
                     <div className="flex justify-between items-center">
-                      <h2
-                        style={{ color: theme.accent }}
-                        className="classic text-xl"
-                      >
-                        {rtl ? ar : en}
-                      </h2>
+                      <h2 style={{ color: theme.accent }} className="classic text-xl">{rtl ? ar : en}</h2>
                       <button
                         role="switch"
                         aria-checked={on}
                         onClick={() => {
-                          const next = on
-                            ? addons.filter((x) => x !== id)
-                            : [...addons, id];
+                          const next = on ? addons.filter((x) => x !== id) : [...addons, id];
                           setAddons(next);
                           try {
-                            localStorage.setItem(
-                              "timeless:addons",
-                              JSON.stringify(next)
-                            );
+                            localStorage.setItem("timeless:addons", JSON.stringify(next));
                           } catch {}
                         }}
-                        style={{
-                          backgroundColor: on ? theme.btnBg : theme.border,
-                        }}
-                        className={`w-12 h-7 rounded-full p-1 flex ${
-                          on ? "justify-end" : "justify-start"
-                        }`}
+                        style={{ backgroundColor: on ? theme.btnBg : theme.border }}
+                        className={`w-12 h-7 rounded-full p-1 flex ${on ? "justify-end" : "justify-start"}`}
                       >
                         <span className="w-5 h-5 bg-[#f4e6cb] rounded-full" />
                       </button>
@@ -2316,18 +2240,11 @@ export default function Home() {
             </div>
           </section>
 
-          {/* FOOTER */}
           <footer
-            style={{
-              backgroundColor: theme.headerBg,
-              borderColor: theme.border,
-            }}
+            style={{ backgroundColor: theme.headerBg, borderColor: theme.border }}
             className="border-t py-4 text-center shrink-0"
           >
-            <div
-              style={{ color: theme.accent }}
-              className="classic text-2xl tracking-[.2em]"
-            >
+            <div style={{ color: theme.accent }} className="classic text-2xl tracking-[.2em]">
               TIMELESS
             </div>
           </footer>
