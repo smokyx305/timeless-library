@@ -1,12 +1,14 @@
 import type { NextConfig } from "next";
 
+const desktop = process.env.DESKTOP === "1";
+
 const nextConfig: NextConfig = {
-  /* config options here */
+  output: desktop ? "export" : undefined,
   experimental: {
     agentFeedback: true,
   },
-  cacheComponents: true,
-  partialPrefetching: true,
+  cacheComponents: !desktop,
+  partialPrefetching: !desktop,
   turbopack: {
     rules: {
       "*.css": {

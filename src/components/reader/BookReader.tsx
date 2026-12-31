@@ -487,9 +487,33 @@ reading={n === page ? reading : []}
               {rtl ? "السابق" : "Previous"}
             </button>
             <div className="flex items-center justify-center gap-3 flex-wrap text-sm">
-              <span dir="ltr">
-                {label} / {total}
-              </span>
+              <form
+  dir="ltr"
+  className="flex items-center gap-1"
+  onSubmit={(e) => {
+    e.preventDefault();
+    (e.currentTarget.elements[0] as HTMLInputElement).blur();
+  }}
+>
+  <input
+    key={page}
+    defaultValue={page + 1}
+    inputMode="numeric"
+    className="w-16 rounded-lg px-2 py-1 text-center bg-transparent"
+    style={{ border: `1px solid ${skin.ink}40`, color: skin.ink }}
+    onFocus={(e) => e.target.select()}
+    onKeyDown={(e) => e.stopPropagation()}
+    onBlur={(e) => {
+      // يقبل الأرقام العربية بعد
+      const typed = e.target.value.replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
+      const n = Math.min(total, Math.max(1, parseInt(typed, 10) || page + 1));
+      e.target.value = String(n);
+      setPage(n - 1);
+    }}
+  />
+  {pair && <span>-{page + 2}</span>}
+  <span>/ {total}</span>
+</form>
               <span>{rtl ? `التقدم ${percent}%` : `${percent}% read`}</span>
               <button style={btn} className={small} onClick={saveProgress}>
                 {saved

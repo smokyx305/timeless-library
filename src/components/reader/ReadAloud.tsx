@@ -8,11 +8,11 @@ declare global {
   interface Window { tts?: (text: string, voice: string) => Promise<Uint8Array> }
 }
 
-const PEOPLE: Record<string, { ar: string; en: string; female: boolean; pitch: number; rate: number; cloud?: string }> = {
-  zariyah: { ar: "إيما", en: "Emma", female: true, pitch: 1, rate: 1, cloud: "ar-SA-ZariyahNeural" },
-  hamed: { ar: "آرثر", en: "Arthur", female: false, pitch: 1, rate: 1, cloud: "ar-SA-HamedNeural" },
-  boy: { ar: "ليو", en: "Leo", female: false, pitch: 1.5, rate: 1 },
-  woman: { ar: "صوفيا", en: "Sophia", female: true, pitch: 0.8, rate: 0.85 },
+const PEOPLE: Record<string, { ar: string; en: string; female: boolean; pitch: number; rate: number; cloud?: string; cloudEn?: string }> = {
+  zariyah: { ar: "نورة", en: "Noura", female: true, pitch: 1, rate: 1, cloud: "ar-SA-ZariyahNeural", cloudEn: "en-US-EmmaNeural" },
+hamed: { ar: "فهد", en: "Fahad", female: false, pitch: 1, rate: 1, cloud: "ar-SA-HamedNeural", cloudEn: "en-GB-RyanNeural" },
+  boy: { ar: "ليو", en: "Leo", female: false, pitch: 1.5, rate: 1, cloud: "ar-AE-HamdanNeural", cloudEn: "en-US-GuyNeural" },
+  woman: { ar: "صوفيا", en: "Sophia", female: true, pitch: 0.8, rate: 0.85, cloud: "ar-EG-SalmaNeural", cloudEn: "en-US-JennyNeural" },
 };
 const FEMALE = /zariyah|hoda|salma|fatima|amina|zira|aria|jenny|samantha/i;
 const MALE = /hamed|naayf|shakir|hamdan|david|mark|guy|maged|daniel/i;
@@ -26,9 +26,9 @@ function split(words: Word[]) {
   for (const word of words) {
     current.push(word);
     length += word.text.length + 1;
-    const sentence = /[.!?؟]["'”’)]*$/.test(word.text);
-    const pause = length > 140 && /[,،؛;:]$/.test(word.text);
-    const tooLong = length > 220 && !/[-‐]$/.test(word.text);
+   const sentence = length > (chunks.length ? 200 : 0) && /[.!?؟]["'”’)]*$/.test(word.text);
+const pause = length > 300 && /[,،؛;:]$/.test(word.text);
+const tooLong = length > 400 && !/[-‐]$/.test(word.text);
     if (sentence || pause || tooLong) {
       chunks.push(current);
       current = [];
@@ -41,7 +41,7 @@ function split(words: Word[]) {
 
 const box = ({ x, y, w, h }: Word): Rect => ({ x, y, w, h });
 
-const LINK = /https?:|www|\.(com|net|org|info)|blogspot/i;
+const LINK = /https?:|www|\.(com|net|org|info)|blogspot|twitter|@\w|t\.me|telegram/i;
 
 type Area = { left: number; right: number; top: number; bottom: number };
 
@@ -78,6 +78,78 @@ async function imageAreas(pdfPage: any, viewport: any, full: HTMLCanvasElement, 
   return found;
 }
 
+// ناخذ الكلام من ملف الـ PDF نفسه (أسرع وأدق ويحفظ الشدّة)، ونرجع null إذا النص مو صالح
+async function textWords(items: any[], viewport: any, full: HTMLCanvasElement, part: HTMLCanvasElement, crop: Crop): Promise<Word[] | null> {
+  type Piece = Word & { first: boolean; last: boolean };
+  const pieces: Piece[] = [];
+  for (const item of items) {
+    const str = String(item.str ?? "").normalize("NFKC");
+    if (!str.trim()) continue;
+    const [x1, y1] = viewport.convertToViewportPoint(item.transform[4], item.transform[5]);
+    const [x2, y2] = viewport.convertToViewportPoint(item.transform[4] + item.width, item.transform[5] + item.height);
+    const left = ((Math.min(x1, x2) - full.width * crop.x) / part.width) * 100;
+    const width = (Math.abs(x2 - x1) / part.width) * 100;
+    const top = ((Math.min(y1, y2) - full.height * crop.y) / part.height) * 100;
+    const height = (Math.abs(y2 - y1) / part.height) * 100;
+    const arabic = /[\u0600-\u06FF]/.test(str);
+    for (const match of str.matchAll(/\S+/g)) {
+      const start = match.index! / str.length;
+      const size = match[0].length / str.length;
+      const x = arabic ? left + width * (1 - start - size) : left + width * start;
+      if (x + width * size / 2 < 0 || x + width * size / 2 > 100 || top + height / 2 < 0 || top + height / 2 > 100) continue;
+      pieces.push({
+        text: match[0], x, y: top, w: width * size, h: height,
+        first: match.index === 0, last: match.index! + match[0].length === str.length,
+      });
+    }
+  }
+
+  const all = pieces.map((p) => p.text).join(" ");
+  const arabic = (all.match(/[\u0600-\u06FF]/g)?.length ?? 0) > all.length / 3;
+
+  // نرتبها سطر سطر، والعربي من اليمين
+  const lines: Piece[][] = [];
+  for (const p of [...pieces].sort((a, b) => a.y - b.y)) {
+    const line = lines[lines.length - 1];
+    if (line && Math.abs(line[0].y + line[0].h / 2 - (p.y + p.h / 2)) < Math.max(line[0].h, p.h) * 0.5) line.push(p);
+    else lines.push([p]);
+  }
+  const words: Piece[] = [];
+  for (const line of lines) {
+    line.sort((a, b) => (arabic ? b.x + b.w - (a.x + a.w) : a.x - b.x));
+    line.forEach((p, i) => {
+      const before = i > 0 ? words[words.length - 1] : undefined;
+      if (before) {
+        const gap = (arabic ? before.x - (p.x + p.w) : p.x - (before.x + before.w)) * part.width / 100;
+        // الكلمة أحيانًا تجي مقطعة في الملف، فنلزقها
+        const onlyMarks = /^[\u064B-\u065F\u0670]+$/.test(p.text);
+        if (onlyMarks || (before.last && p.first && gap < (p.h * part.height / 100) * 0.12)) {
+          const x = Math.min(before.x, p.x);
+          before.w = Math.max(before.x + before.w, p.x + p.w) - x;
+          before.x = x;
+          before.text += p.text;
+          before.last = p.last;
+          return;
+        }
+      }
+      words.push({ ...p });
+    });
+  }
+
+  // فحص الجودة: بعض الملفات نصها مخربط أو معكوس، وقتها نقرأ الصورة
+  const clean = words.filter((w) => !LINK.test(w.text));
+  const text = clean.map((w) => w.text).join("");
+  if (text.length < 200) return null;
+  if (/[\uFFFD\uE000-\uF8FF\u0000-\u0008]/.test(text)) return null;
+  if (arabic) {
+    const single = clean.filter((w) => /^[\u0621-\u064A]$/.test(w.text.replace(/[\u064B-\u065F]/g, "")) && w.text[0] !== "و").length;
+    const bare = clean.map((w) => w.text.replace(/[\u064B-\u065F\u0670]/g, ""));
+    if (single > clean.length * 0.12) return null;
+    if (bare.filter((w) => w.startsWith("ال")).length < bare.filter((w) => w.endsWith("لا")).length) return null;
+  }
+  return words.map(({ text, x, y, w, h }) => ({ text, x, y, w, h }));
+}
+
 // نرسم الجزء الظاهر من الصفحة ونقرأ كلماته
 async function visibleWords(doc: any, page: number, crop: Crop, lang: string) {
   const pdfPage = await doc.getPage(page + 1);
@@ -96,7 +168,10 @@ async function visibleWords(doc: any, page: number, crop: Crop, lang: string) {
     full.width * crop.x, full.height * crop.y, part.width, part.height,
     0, 0, part.width, part.height
   );
-  const words = await readWords(part, lang);
+  // الكتاب المصور ما فيه نص حقيقي (بس ختم)، فنقرأ الصورة بالعربي والإنجليزي
+  const layer = await pdfPage.getTextContent();
+  const real = layer.items.map((i: any) => i.str ?? "").filter((s: string) => !LINK.test(s)).join("");
+  const words = (await textWords(layer.items, viewport, full, part, crop)) ?? (await readWords(part, real.length < 200 ? "ara+eng" : lang));
   // أماكن النص الحقيقي في الملف (بالنسبة المئوية)، الصور ما لها نص
   const content = await pdfPage.getTextContent();
   const areas = content.items
@@ -110,7 +185,7 @@ async function visibleWords(doc: any, page: number, crop: Crop, lang: string) {
     });
   const inText = (w: Word) => {
     // الصفحات المصورة ما فيها طبقة نص، فما نفلتر
-    if (areas.length === 0) return true;
+    if (areas.filter((a: any) => !LINK.test(a.str)).reduce((n: number, a: any) => n + a.str.length, 0) < 200) return true;
     const x = w.x + w.w / 2;
     const y = w.y + w.h / 2;
     return areas.some((a: any) => x >= a.left - 1 && x <= a.right + 1 && y >= a.top - 0.7 && y <= a.bottom + 0.7);
@@ -149,9 +224,16 @@ async function visibleWords(doc: any, page: number, crop: Crop, lang: string) {
 }
 
 // الكلمة المقسومة بشرطة آخر السطر نرجع نوصلها
+// تصليح كلمات تطلع ناقصة من بعض ملفات PDF
+const FIX: Record<string, string> = { "ف": "في", "إى": "إلى" };
+
+// الكلمة المقسومة بشرطة آخر السطر نرجع نوصلها
 const textsOf = (chunk: Word[]) =>
   chunk.map((w) => {
-    const t = w.text.normalize("NFKC").replace(/\u0640/g, ""); // نشيل المد (ـــ)
+    const t = w.text
+      .normalize("NFKC")
+      .replace(/\u0640/g, "") // نشيل المد (ـــ)
+      .replace(/(?<![\p{L}\p{M}])(ف|إى)(?![\p{L}\p{M}])/gu, (m) => FIX[m]);
     return /[-‐]$/.test(t) ? t.slice(0, -1) : t + " ";
   });
 
@@ -282,10 +364,13 @@ export default function ReadAloud({ doc, page, rtl, style, crop, lang }: {
     return words;
   }
 
-  // نجهز الصفحة من أول ما تنفتح، قبل ما تضغط "اقرأ لي"
+    // نجهز الصفحة من أول ما تنفتح، قبل ما تضغط "اقرأ لي"
   useEffect(() => {
     if (!doc) return;
-    const timer = setTimeout(() => void wordsFor(page).catch(() => {}), 700);
+    const timer = setTimeout(async () => {
+      await wordsFor(page).catch(() => {});
+      if (page > 0 && page + 1 < doc.numPages) void wordsFor(page + 1).catch(() => {});
+    }, 700);
     return () => clearTimeout(timer);
   }, [doc, page, lang, crop.x, crop.y, crop.w, crop.h]);
 
@@ -430,14 +515,23 @@ export default function ReadAloud({ doc, page, rtl, style, crop, lang }: {
     const person = PEOPLE[voiceKey];
     const all = chunks.current.flat().map((w) => w.text).join(" ");
     const code = /[\u0600-\u06FF]/.test(all) ? "ar" : "en";
-    if (person.cloud && code === "ar" && window.tts) {
-      void playCloud(start, rate, person.cloud, id);
+    const cloud = code === "ar" ? person.cloud : person.cloudEn;
+    console.log(window.tts ? "تطبيق الويندوز" : "المتصفح", cloud);
+    if (cloud && window.tts) {
+      void playCloud(start, rate, cloud, id);
       return;
     }
     const same = speechSynthesis.getVoices().filter((v) => v.lang.toLowerCase().startsWith(code));
     // الأصوات الطبيعية (Natural / Online) أوضح بكثير، فنقدمها
     const sorted = [...same].sort((a, b) => Number(/natural|online/i.test(b.name)) - Number(/natural|online/i.test(a.name)));
-       const voice = sorted.find((v) => (person.female ? FEMALE : MALE).test(v.name)) || sorted[0];
+      const arNames: Record<string, string> = { zariyah: "زارية", hamed: "حامد", boy: "حمدان", woman: "سلمى" };
+// اسم الصوت: بالعربي للعربي، ومن cloudEn للإنجليزي
+const wanted = code === "ar" ? arNames[voiceKey] : person.cloudEn?.split("-")[2].replace("Neural", "");
+const voice =
+  sorted.find((v) => wanted && v.name.includes(wanted)) ||
+  sorted.find((v) => (person.female ? FEMALE : MALE).test(v.name)) ||
+  sorted[0];
+       console.log("الصوت:", voice?.name);
     // نجهز كل المقاطع ونحطها في الطابور مرة وحدة عشان ما يوقف بينها
     queue.current = chunks.current.slice(start).map((chunk, offset) => {
       const texts = textsOf(chunk);
@@ -511,7 +605,9 @@ export default function ReadAloud({ doc, page, rtl, style, crop, lang }: {
     const id = ++run.current;
     setStatus("loading");
     try {
-      let words = await wordsFor(num);
+   console.time("تجهيز الكلمات");
+let words = await wordsFor(num);
+console.timeEnd("تجهيز الكلمات");
       if (id !== run.current) return;
       if (point && words.length) {
         const distance = (w: Word) =>
@@ -529,6 +625,7 @@ export default function ReadAloud({ doc, page, rtl, style, crop, lang }: {
         return alert(rtl ? "ما لقيت كلام في الصفحة" : "No text on this page");
       }
       emptyPages.current = 0;
+     console.log("المقروء:", words.map((w) => w.text).join(" "));
       chunks.current = split(words);
       speakFrom(0, rateRef.current);
     } catch (e) {
