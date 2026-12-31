@@ -1,142 +1,18 @@
+/* الملف الرئيسي: يجمع بقية الملفات، والترتيب مهم */
 
+/* خطوط قوقل لازم تبقى أول سطر */
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@400;500;600;700&display=swap');
 
 @import "tailwindcss";
 
-:root {
-  --paper: #f6f2e9;
-  --paper-light: #fbf8f1;
-  --ink: #39372f;
-  --muted: #898170;
-  --gold: #a58b5d;
-  --gold-light: #d9c9a8;
-  --line: #e5dccb;
-  --reader-font: Georgia, serif;
-}
-
-* {
-  box-sizing: border-box;
-}
-
-html {
-  scroll-behavior: smooth;
-}
-
-body {
-  margin: 0;
-  background: var(--paper);
-  color: var(--ink);
-  font-family: 'DM Sans', sans-serif;
-}
-
-h1, h2, h3, .classic {
-  font-family: 'Playfair Display', Georgia, serif;
-}
-
-button, a, label {
-  -webkit-tap-highlight-color: transparent;
-}
-
-button {
-  cursor: pointer;
-  transition: background .25s ease, color .25s ease,
-    transform .25s ease, box-shadow .25s ease;
-}
-
-button:active {
-  transform: scale(.97);
-}
-
-button:focus-visible,
-a:focus-visible,
-input:focus-visible {
-  outline: 2px solid var(--gold);
-  outline-offset: 4px;
-}
-
-::selection {
-  background: #d9c9a8;
-  color: #39372f;
-}
-
-.glass-select {
-  background: rgba(165, 139, 93, .10);
-  border: 1px solid rgba(165, 139, 93, .2);
-  border-radius: 8px;
-}
-
-.book-spine {
-  position: relative;
-  overflow: hidden;
-  transform-style: preserve-3d;
-  transition: transform .65s cubic-bezier(.2,.7,.2,1);
-  box-shadow: 3px 4px 9px rgba(54, 43, 29, .16);
-}
-
-.book-spine:hover {
-  transform: translateY(-7px);
-  box-shadow: 5px 12px 18px rgba(54, 43, 29, .2);
-}
-
-.book-flip {
-  perspective: 1100px;
-}
-
-.book-flip-inner {
-  position: relative;
-  transform-style: preserve-3d;
-  transition: transform .75s cubic-bezier(.2,.7,.2,1);
-}
-
-.book-flip-inner.flipped {
-  transform: rotateY(180deg);
-}
-
-.book-front, .book-back {
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
-}
-
-.book-back {
-  position: absolute;
-  inset: 0;
-  transform: rotateY(180deg);
-}
-
-.addon-card {
-  background: rgba(255, 253, 247, .72);
-  border: 1px solid var(--line);
-  transition: .25s ease;
-}
-
-.addon-card:hover {
-  background: rgba(255, 255, 255, .9);
-  border-color: var(--gold-light);
-  box-shadow: 0 8px 25px rgba(83, 67, 40, .07);
-}
-
-.soft-action {
-  transition: .2s ease;
-}
-
-.soft-action:hover {
-  background: rgba(165, 139, 93, .12);
-}
-
-.library-scroll::-webkit-scrollbar {
-  height: 5px;
-  width: 5px;
-}
-
-.library-scroll::-webkit-scrollbar-thumb {
-  background: #c9b995;
-  border-radius: 20px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    scroll-behavior: auto !important;
-    transition-duration: .01ms !important;
-    animation-duration: .01ms !important;
-  }
+@import "../styles/colors.css";
+@import "../styles/base.css";
+@import "../styles/fonts.css";
+@import "../styles/buttons.css";
+@import "../styles/books.css";
+@import "../styles/addons.css";
+@import "../styles/glass.css";
+.glass {
+  background: var(--solid, #222428) !important;
+  backdrop-filter: none !important;
 }

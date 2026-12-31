@@ -1,0 +1,35 @@
+/* الأزرار والحقول */
+button, a, label {
+  -webkit-tap-highlight-color: transparent;
+}
+
+button {
+  cursor: pointer;
+  transition: background .25s ease, color .25s ease,
+    transform .25s ease, box-shadow .25s ease;
+}
+
+button:active {
+  transform: scale(.97); /* يصغر شوي عند الضغط */
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 4px;
+}
+
+.glass-select {
+  background: rgba(165, 139, 93, .10);
+  border: 1px solid rgba(165, 139, 93, .2);
+  border-radius: 8px;
+}
+
+.soft-action {
+  transition: .2s ease;
+}
+
+.soft-action:hover {
+  background: rgba(165, 139, 93, .12);
+}

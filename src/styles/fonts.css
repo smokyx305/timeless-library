@@ -1,0 +1,14 @@
+/* الخطوط */
+:root {
+  --reader-font: Georgia, serif; /* خط القراءة */
+}
+
+/* خط الموقع العادي */
+body {
+  font-family: 'DM Sans', sans-serif;
+}
+
+/* خط العناوين */
+h1, h2, h3, .classic {
+  font-family: 'Playfair Display', Georgia, serif;
+}

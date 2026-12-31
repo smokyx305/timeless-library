@@ -1,0 +1,38 @@
+/* شكل الكتب وحركتها (كتب CSS، مو كتب الـ3D) */
+.book-spine {
+  position: relative;
+  overflow: hidden;
+  transform-style: preserve-3d;
+  transition: transform .65s cubic-bezier(.2,.7,.2,1);
+  box-shadow: 3px 4px 9px rgba(54, 43, 29, .16);
+}
+
+.book-spine:hover {
+  transform: translateY(-7px);
+  box-shadow: 5px 12px 18px rgba(54, 43, 29, .2);
+}
+
+.book-flip {
+  perspective: 1100px;
+}
+
+.book-flip-inner {
+  position: relative;
+  transform-style: preserve-3d;
+  transition: transform .75s cubic-bezier(.2,.7,.2,1);
+}
+
+.book-flip-inner.flipped {
+  transform: rotateY(180deg);
+}
+
+.book-front, .book-back {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.book-back {
+  position: absolute;
+  inset: 0;
+  transform: rotateY(180deg);
+}

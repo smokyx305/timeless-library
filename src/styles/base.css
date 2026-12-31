@@ -1,0 +1,34 @@
+/* إعدادات أساسية لكل الموقع */
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth; /* تمرير ناعم */
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+/* شريط التمرير */
+.library-scroll::-webkit-scrollbar {
+  height: 5px;
+  width: 5px;
+}
+
+.library-scroll::-webkit-scrollbar-thumb {
+  background: #c9b995;
+  border-radius: 20px;
+}
+
+/* لمن يفضل تقليل الحركة من إعدادات جهازه */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    transition-duration: .01ms !important;
+    animation-duration: .01ms !important;
+  }
+}
