@@ -184,6 +184,7 @@ export default function Home() {
               rows={rows}
               selectedId={selected}
               onSelect={setSelected}
+              onMove={(id, r) => { shelves.move(id, r); setShelf(r); }}
               theme={theme}
               shelf={shelf}
               arrivalId={arrivalId}

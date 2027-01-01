@@ -6,18 +6,26 @@ import type { BookItem } from "../../types";
 import { BOOK_BOTTOM, shelfLayout } from "./layout";
 import { makeCoverTex, makePagesTex, makeSpineTex, spineColorFrom } from "./textures";
 
+const DRAG_START = 8; // كم بكسل قبل ما نعتبرها سحب
+const DROP_DISTANCE = 100; // كم بكسل لتحت أو لفوق عشان ينتقل
+const dragPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -1.2);
+
 export default function Book3D({
   book,
   index,
+  count,
   selectedIndex,
   onSelect,
+  onDrop,
   dim = false,
   arriving = false,
 }: {
   book: BookItem;
   index: number;
+  count: number;
   selectedIndex: number;
   onSelect: () => void;
+  onDrop: (dir: -1 | 1) => void;
   dim?: boolean;
   arriving?: boolean;
 }) {
@@ -25,9 +33,12 @@ export default function Book3D({
   const spinRef = useRef(0);
   const dragRef = useRef(false);
   const lastXRef = useRef(0);
+  const carryRef = useRef(false); // الكتاب ممسوك ويتسحب
+  const dragPoint = useRef(new THREE.Vector3());
+  const stopCarry = useRef<() => void>(() => {});
   const [hovered, setHovered] = useState(false);
   const size = useThree((s) => s.size);
-  const layout = shelfLayout(size.width / size.height);
+  const layout = shelfLayout(size.width / size.height, count);
 
   const isSelected = selectedIndex === index;
   const hasSelection = selectedIndex !== -1;
@@ -112,6 +123,31 @@ export default function Book3D({
     };
   }, [hovered, dim]);
 
+  // نشيل مستمعات السحب لو اختفى الكتاب
+  useEffect(() => () => stopCarry.current(), []);
+
+  function startCarry(startX: number, startY: number) {
+    const move = (e: PointerEvent) => {
+      if (Math.hypot(e.clientX - startX, e.clientY - startY) > DRAG_START) carryRef.current = true;
+    };
+    const stop = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", stop);
+      carryRef.current = false;
+    };
+    const up = (e: PointerEvent) => {
+      const carried = carryRef.current;
+      const dy = e.clientY - startY;
+      stop();
+      if (carried && Math.abs(dy) > DROP_DISTANCE) onDrop(dy > 0 ? 1 : -1);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", stop);
+    stopCarry.current = stop;
+  }
+
   const offsetFromSelected = index - selectedIndex;
   const shelfX = layout.first + index * layout.spacing; // تبدأ من يسار الرف
   const stackX = hasSelection
@@ -120,40 +156,57 @@ export default function Book3D({
       : offsetFromSelected * 0.62 + (offsetFromSelected < 0 ? -0.62 : 0.62)
     : shelfX;
 
-  useFrame(({ clock, pointer }, delta) => {
+  useFrame(({ clock, pointer, camera, raycaster }, delta) => {
     const group = ref.current;
     if (!group) return;
 
-    const t = 1 - Math.exp(-(arriving ? 3 : 8) * delta); // سرعة الحركة
+    const carried = carryRef.current;
+    const t = 1 - Math.exp(-(carried ? 18 : arriving ? 3 : 8) * delta); // سرعة الحركة
     // ارتفاعات متفاوتة قليلاً حتى يبان الرف طبيعي
     const hf =
       0.93 + (Array.from(book.id).reduce((n, c) => n + c.charCodeAt(0), 0) % 5) * 0.028;
     // الكتاب المختار يطفو ويميل مع الماوس
     const float = isSelected ? Math.sin(clock.elapsedTime * 1.3) * 0.025 : 0;
-    const targetY = isSelected ? -0.15 + float : BOOK_BOTTOM + 0.86 * layout.scale * hf 
-    const targetZ = isSelected
+    let targetX = stackX;
+    let targetY = isSelected ? -0.15 + float : BOOK_BOTTOM + 0.86 * layout.scale * hf;
+    let targetZ = isSelected
       ? 2.15
       : hasSelection
         ? -0.35 - Math.abs(offsetFromSelected) * 0.14 + (isHovered ? 0.2 : 0)
         : isHovered
           ? 0.3
           : 0;
-       const targetRotY = isSelected
+    let targetRotY = isSelected
       ? spinRef.current + (dragRef.current ? 0 : pointer.x * 0.22)
       : hasSelection
         ? -side * Math.PI * 0.44 // يلف ويبان الكعب واسم الكتاب
-        : 0; // ما يميل لما تلمسه
+        : layout.spines
+          ? -side * Math.PI * 0.5
+          : 0; // ما يميل لما تلمسه
     const targetRotX = isSelected ? -pointer.y * 0.07 : 0;
-    const targetScale = isSelected ? 0.95 : layout.scale;
+    let targetScale = isSelected ? 0.95 : layout.scale;
 
-    group.position.x += (stackX - group.position.x) * t;
+    // الكتاب المسحوب يلحق المؤشر ويلف على غلافه
+    if (carried && group.parent) {
+      raycaster.setFromCamera(pointer, camera);
+      if (raycaster.ray.intersectPlane(dragPlane, dragPoint.current)) {
+        group.parent.worldToLocal(dragPoint.current);
+        targetX = dragPoint.current.x;
+        targetY = dragPoint.current.y;
+        targetZ = dragPoint.current.z;
+        targetRotY = 0;
+        targetScale = 0.75;
+      }
+    }
+
+    group.position.x += (targetX - group.position.x) * t;
     group.position.y += (targetY - group.position.y) * t;
     group.position.z += (targetZ - group.position.z) * t;
     group.rotation.x += (targetRotX - group.rotation.x) * t;
     group.rotation.y += (targetRotY - group.rotation.y) * t;
     const size = group.scale.x + (targetScale - group.scale.x) * t;
     // على الرف يكون رفيع عشان ما يبان جنبه، ويرجع بسمكه لما تمرر أو تختار
-        const targetDepth = isSelected || hasSelection ? 1 : 0.2;
+    const targetDepth = isSelected || hasSelection || layout.spines || carried ? 1 : 0.2;
     const depth = group.scale.z / group.scale.x + (targetDepth - group.scale.z / group.scale.x) * t;
     group.scale.set(size, size * hf, size * depth);
   });
@@ -175,8 +228,11 @@ export default function Book3D({
       }}
       onPointerOut={() => setHovered(false)}
       onPointerDown={(e) => {
-        if (!isSelected) return;
         e.stopPropagation();
+        if (!isSelected) {
+          if (!dim && !hasSelection) startCarry(e.clientX, e.clientY);
+          return;
+        }
         dragRef.current = true;
         lastXRef.current = e.clientX;
       }}
@@ -196,7 +252,7 @@ export default function Book3D({
       }}
       onClick={(e) => {
         e.stopPropagation();
-        if (isSelected && e.delta > 6) return; // كان يلف الكتاب، مو ضغطة
+        if (e.delta > 6) return; // كان يسحب أو يلف الكتاب، مو ضغطة
         onSelect();
       }}
     >
@@ -207,7 +263,6 @@ export default function Book3D({
           <meshStandardMaterial
             key={i}
             attach={`material-${i}`}
-           
             map={i < 2 ? pages.side : i < 4 ? pages.top : null}
             color={i < 4 ? "#ffffff" : "#e7dcc6"}
             roughness={0.95}
@@ -223,7 +278,6 @@ export default function Book3D({
             <meshStandardMaterial
               key={i}
               attach={`material-${i}`}
-             
               map={coverTex}
               emissive="#ffffff"
               emissiveMap={coverTex}

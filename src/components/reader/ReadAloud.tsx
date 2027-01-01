@@ -9,10 +9,10 @@ declare global {
 }
 
 const PEOPLE: Record<string, { ar: string; en: string; female: boolean; pitch: number; rate: number; cloud?: string; cloudEn?: string }> = {
-  zariyah: { ar: "نورة", en: "Noura", female: true, pitch: 1, rate: 1, cloud: "ar-SA-ZariyahNeural", cloudEn: "en-US-EmmaNeural" },
-hamed: { ar: "فهد", en: "Fahad", female: false, pitch: 1, rate: 1, cloud: "ar-SA-HamedNeural", cloudEn: "en-GB-RyanNeural" },
-  boy: { ar: "ليو", en: "Leo", female: false, pitch: 1.5, rate: 1, cloud: "ar-AE-HamdanNeural", cloudEn: "en-US-GuyNeural" },
-  woman: { ar: "صوفيا", en: "Sophia", female: true, pitch: 0.8, rate: 0.85, cloud: "ar-EG-SalmaNeural", cloudEn: "en-US-JennyNeural" },
+  zariyah: { ar: "Girl Ar", en: "Girl Ar", female: true, pitch: 1, rate: 1, cloud: "ar-SA-ZariyahNeural", cloudEn: "en-US-EmmaNeural" },
+hamed: {ar: "Boy Ar", en: "Boy Ar", female: false, pitch: 1, rate: 1, cloud: "ar-SA-HamedNeural", cloudEn: "en-GB-RyanNeural" },
+  boy: { ar: "Boy En", en: "Boy En", female: false, pitch: 1.5, rate: 1, cloud: "ar-AE-HamdanNeural", cloudEn: "en-US-GuyNeural" },
+  woman: { ar: "Girl En", en: "Girl En", female: true, pitch: 0.8, rate: 0.85, cloud: "ar-EG-SalmaNeural", cloudEn: "en-US-JennyNeural" },
 };
 const FEMALE = /zariyah|hoda|salma|fatima|amina|zira|aria|jenny|samantha/i;
 const MALE = /hamed|naayf|shakir|hamdan|david|mark|guy|maged|daniel/i;

@@ -8,7 +8,7 @@ import type { BookItem } from "../../types";
 import Book3D from "./Book3D";
 import { ShelfBackdrop, useShelfTextures } from "./WoodShelf";
 
-export const PER_SHELF = 6; // عدد الكتب في كل رف
+export const PER_SHELF = Infinity; // بدون حد لعدد الكتب في الرف
 const GAP = 2.6; // المسافة بين الرفين
 
 // يغمّق الخلفية شوي لما تختار كتاب
@@ -48,6 +48,7 @@ export default function LibraryScene({
   rows: shelfRows,
   selectedId,
   onSelect,
+  onMove,
   theme,
   shelf,
   arrivalId,
@@ -55,6 +56,7 @@ export default function LibraryScene({
   rows: BookItem[][];
   selectedId: string | null;
   onSelect: (id: string | null) => void;
+  onMove: (id: string, r: number) => void;
   theme: ThemeConfig;
   shelf: number;
   arrivalId: string | null;
@@ -89,17 +91,22 @@ export default function LibraryScene({
                     key={book.id}
                     book={book}
                     index={i}
+                    count={row.length}
                     selectedIndex={selectedIndex}
                     dim={!current}
                     arriving={book.id === arrivalId}
                     onSelect={() => {
                       if (current) onSelect(selectedId === book.id ? null : book.id);
                     }}
+                    onDrop={(dir) => {
+                      const target = r + dir;
+                      if (target >= 0 && target < shelfRows.length) onMove(book.id, target);
+                    }}
                   />
                 ))}
               </group>
               {/* الرف وإضاءته وظله */}
-              <ShelfBackdrop textures={textures} theme={theme} count={row.length} selected={selectedIndex} />
+              <ShelfBackdrop textures={textures} theme={theme} count={Math.min(row.length, 6)} selected={selectedIndex} />
             </group>
           );
         })}
